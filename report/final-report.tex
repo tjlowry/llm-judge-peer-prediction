@@ -10,7 +10,7 @@
 \titlespacing*{\subsection}{0pt}{8pt}{3pt}
 \titlespacing*{\paragraph}{0pt}{5pt}{6pt}
 % The commit that produced the numbers in this report. Set after committing the analysis.
-\newcommand{\commit}{\texttt{COMMIT-TO-FILL}}
+\newcommand{\commit}{\texttt{fe06159}}
 \newcommand{\repo}{\url{https://github.com/tjlowry/llm-judge-peer-prediction}}
 
 \title{\vspace{-2em}Can We Trust a Panel of LLM Judges?\\Peer Prediction for Agent Answers}
@@ -613,7 +613,7 @@ that mixes CA with a small audited sample.
 
 \section{Reproducibility}\label{app:repro}
 
-\paragraph{Code and data.} Repository: \repo, commit \commit. The
+\paragraph{Code and data.} Repository: \repo, tag \texttt{final-report} (commit \commit). The
 repository contains the 160 selected items, every raw judge reply with its parsed label, token
 counts and timestamp (\texttt{data/runs/main/*.jsonl}), run provenance including the full prompts
 and file hashes (\texttt{meta.json}), and the outputs behind every table and figure
