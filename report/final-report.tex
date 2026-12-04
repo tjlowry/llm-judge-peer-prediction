@@ -1,0 +1,795 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,booktabs,graphicx,float,enumitem,titlesec,xcolor,caption,adjustbox}
+\usepackage[hypertexnames=false,colorlinks=true,allcolors=blue!50!black]{hyperref}
+\graphicspath{{figures/}}
+\setlist{topsep=3pt,itemsep=2pt,parsep=0pt}
+\setlength{\emergencystretch}{3em}
+\captionsetup{font=small,labelfont=bf}
+\titlespacing*{\section}{0pt}{10pt}{4pt}
+\titlespacing*{\subsection}{0pt}{8pt}{3pt}
+\titlespacing*{\paragraph}{0pt}{5pt}{6pt}
+% The commit that produced the numbers in this report. Set after committing the analysis.
+\newcommand{\commit}{\texttt{COMMIT-TO-FILL}}
+\newcommand{\repo}{\url{https://github.com/tjlowry/llm-judge-peer-prediction}}
+
+\title{\vspace{-2em}Can We Trust a Panel of LLM Judges?\\Peer Prediction for Agent Answers}
+\author{Tyler Lowry\\CSCE 631-D: Intelligent Agents, Texas A\&M University, Fall 2026}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+\vspace{-1.5em}
+
+\begin{abstract}
+\noindent When no ground truth is available, an LLM judge's verdict can only be checked against other
+judges. Peer prediction is the part of mechanism design that says how to pay for such reports so
+that careful, truthful judging is an equilibrium. I test three peer-prediction rules (output
+agreement, correlated agreement and determinant mutual information) on a panel of four LLM judges
+that label 158 retrieval-augmented answers from RAGTruth as faithful or unfaithful to their source
+passages. For each rule I measure the \emph{incentive gap}: what a judge, or a coalition of judges,
+gains by leaving honest judging for a lazy, skimming, copying, constant or colluding strategy. The rules
+behave as their theorems predict against the deviations the theorems cover. A judge that stops
+reading the passages loses 24\% of its score under output agreement, 69\% under correlated
+agreement and 91\% under DMI, and a judge that skims them loses about as much; a panel that always answers ``faithful'' gains 28\% under output
+agreement and loses everything under the other two. Outside the theorems' assumptions the picture
+is weaker. A panel in which every judge skims is an equilibrium under all three rules. Two judges that agree to pass every GPT-4 answer profit under all three rules, because
+the items are not exchangeable; scoring within each answer generator removes that profit. More
+importantly, the judges share their mistakes, so about two thirds of the honest correlated-agreement
+score comes from correlated errors, and a hypothetical judge that reports the human ground truth
+would be paid \emph{less} than the LLM judges are. Peer prediction on this panel pays for effort
+and for agreeing with the panel's shared signal. It does not pay for being right, and with honest
+accuracy of 0.68 to 0.75 the difference matters.
+\end{abstract}
+
+\section{Introduction}
+
+Agent systems are now routinely graded by other models. A retrieval-augmented agent produces an
+answer, and an ``LLM judge'' decides whether the answer is supported by what the agent retrieved.
+At work I build a harness of this kind, and the practical question is whether the judge can be
+trusted. A single judge has known biases~\cite{zheng2023judging,panickssery2024self}, so a common
+fix is a panel of different models~\cite{verga2024juries}. A panel raises its own question. If
+nobody holds the right answer, a judge can only be evaluated by how its verdicts relate to the other
+judges' verdicts, and a judge (or the team operating it) that is rewarded for agreement has an
+obvious cheap strategy: say whatever the others are likely to say, without doing the work.
+
+This is the problem that peer prediction studies~\cite{miller2005peer}. Reports are treated as moves
+in a game, the payment rule is the mechanism, and the goal is a rule under which exerting effort and
+reporting what one saw is an equilibrium, preferably the best-paying one. The literature offers
+rules with increasingly strong guarantees, each proved under assumptions about how the players'
+signals are distributed. Those assumptions were written for human crowd workers. LLM judges differ
+in ways that bear directly on them: their errors are correlated across
+vendors~\cite{goel2025great}, and their ``effort'' is set by what the operator puts in the prompt.
+
+\paragraph{Research question.} \emph{For a panel of four LLM judges labelling answers as faithful
+or unfaithful, which of three peer-prediction rules keeps honest judging the best-paying strategy
+against lazy, skimming, copying, constant and colluding judges, and by how much?} The interaction is
+multi-agent: the four judges are the players, each chooses how to produce its labels, and each is
+paid only as a function of all four judges' labels.
+
+\paragraph{Connection to the course.} The project is an exercise in mechanism design and
+equilibrium analysis. Each rule makes a different promise about the Bayes--Nash equilibria of the
+reporting game: output agreement admits an uninformative equilibrium that pays more than honesty,
+correlated agreement makes honesty the best-paying equilibrium, and DMI makes truthful reporting a
+dominant strategy. I state the assumptions behind each promise (Section~\ref{sec:method}), test the
+promises with LLM judges, and then build the strategy-by-payoff table into an empirical
+game~\cite{wellman2006methods} in which each judge chooses its effort, and compute that game's
+pure equilibria as a function of the cost of effort.
+
+\paragraph{Contributions.}
+\begin{enumerate}
+\item A measurement of the incentive gap for three rules and eight deviations on four current LLM
+judges, with item-level bootstrap intervals, checked first against simulated judges for which the
+theory gives the sign of every gap (Section~\ref{sec:gaps}, Appendix~\ref{app:sim}).
+\item An empirical effort game showing that all three rules leave two pure equilibria, all-honest
+and all-lazy, over a range of effort costs, that the range where all-honest survives is three
+times wider under correlated agreement and DMI than under output agreement, and that an all-skim
+panel is an equilibrium even when effort is free (Section~\ref{sec:effort}).
+\item Two findings outside the theorems. Targeted collusion pays when the items are not
+exchangeable, and stratified scoring repairs it (Section~\ref{sec:targeted}). Shared judge errors
+mean that every rule would pay an oracle less than an LLM judge
+(Section~\ref{sec:shared}).
+\end{enumerate}
+
+\paragraph{How the scope changed.} The proposal named Llama~3.2 as the fourth judge; the course
+gateway's Llama endpoint was down throughout, so GPT-4.1-mini replaced it and the panel covers
+three vendors instead of four. The proposal also listed an employer case study. It is not part
+of this report. I have tested and applied these ideas at work as well, but I report no data from
+that, and RAGTruth is the complete study, as the proposal feedback recommended. The lazy judge needed
+its own prompt, and I added a skim condition as a second level of reduced effort
+(Section~\ref{sec:conditions}). I added the constant, oracle,
+effort-game and stratified analyses after the progress report.
+
+\section{Related work}
+
+\paragraph{Peer prediction.} Miller, Resnick and Zeckhauser~\cite{miller2005peer} introduced peer
+prediction: score a report by how well it predicts a peer's report, using a proper scoring rule and
+a known common prior. Truthful reporting is then a Bayes--Nash equilibrium, but so are uninformative
+profiles in which everyone reports the same thing. Output agreement, the rule behind the ESP
+game~\cite{vonahn2004labeling}, is the simplest member of the family and has the same weakness;
+Waggoner and Chen~\cite{waggoner2014output} show that what it elicits is common knowledge, not
+private signals. Multi-task mechanisms remove the need for a known prior by scoring an agent on
+several tasks at once. Dasgupta and Ghosh~\cite{dasgupta2013crowdsourced} gave the first, for
+binary signals with endogenous effort: pay for agreement on a shared task minus agreement on
+unrelated tasks, which makes the full-effort truthful equilibrium the one with the highest payoff.
+Shnayder et al.~\cite{shnayder2016informed} generalised it to many signals as the correlated
+agreement (CA) mechanism and defined \emph{informed truthfulness}. Kong~\cite{kong2020dominantly}
+obtained a dominant-strategy guarantee with a finite number of tasks using the determinant of the
+joint report matrix (DMI), building on the information-theoretic view of Kong and
+Schoenebeck~\cite{kong2019information} that a good payment is a mutual-information measure, which
+no post-processing of a signal can increase. I use the binary Dasgupta--Ghosh form of CA and
+Kong's DMI as published.
+
+Gao, Wright and Leyton-Brown~\cite{gao2019incentivizing} is the cautionary result closest to this
+project. They show that whenever agents can coordinate on a cheap signal that is correlated across
+agents, peer prediction has an equilibrium in which nobody does the costly evaluation, and that it
+can pay as well as the truthful one. An LLM judge that reads only the answer and not the passages
+is reporting exactly such a cheap signal, and Section~\ref{sec:effort} measures how much it earns.
+
+\paragraph{LLM judges and panels.} Zheng et al.~\cite{zheng2023judging} established LLM-as-a-judge
+and catalogued its biases; Panickssery et al.~\cite{panickssery2024self} showed that judges favour
+their own generations; Verga et al.~\cite{verga2024juries} proposed panels of diverse smaller
+models. Goel et al.~\cite{goel2025great} found that models' mistakes are becoming more similar as
+capability rises and that judges favour models similar to themselves. That finding is about
+accuracy; I examine what the same correlation does to incentive guarantees. In multi-agent debate~\cite{du2023improving} models see each other's answers; in peer prediction
+they do not.
+
+\paragraph{Peer prediction with LLMs.} Recent work uses peer-prediction ideas to \emph{evaluate}
+models without labels. Lu et al.~\cite{lu2024eliciting} use LLMs to estimate the mutual
+information between text reports; Xu et al.~\cite{xu2025benchmarking} turn a mutual-information
+estimate into a benchmark metric; Robertson and Koyejo~\cite{robertson2025measure} study
+information-based scores under adversarial transformations; Qiu, Carroll and
+Allen~\cite{qiu2026truthfulness} use peer prediction to evaluate and train models when the judge is
+weaker than the model judged. These papers ask whether a peer-prediction score ranks candidates
+correctly. I ask the mechanism-design question underneath: with the classical rules applied to
+binary verdicts, do the deviation incentives come out as the theorems say when the players are LLM
+judges whose signals are correlated, and which assumptions fail? I am not aware of a study that
+measures incentive gaps against the specific guarantees of OA, CA and DMI on an LLM judge panel,
+but I have not searched exhaustively.
+
+\paragraph{Data.} RAGTruth~\cite{niu2024ragtruth} provides LLM answers to retrieval-augmented tasks
+with human-annotated hallucination spans. I borrow its QA subset and its labels and nothing else;
+the item selection is mine (Section~\ref{sec:data}).
+
+\section{Methodology}\label{sec:method}
+
+\subsection{The reporting game}
+
+\paragraph{Players and tasks.} There are $n=4$ judges and $m$ items. Item $t$ consists of a
+question, retrieved passages and an answer, and has a hidden truth $y_t\in\{0,1\}$, where 1 means
+the answer is faithful to the passages.
+
+\paragraph{Information.} A judge that exerts effort (reads the passages) privately observes a
+signal $s_{it}\in\{0,1\}$, its own verdict. The verdict is noisy: it equals $y_t$ only some of the
+time. A judge sees neither the truth nor any other judge's signal or report.
+
+\paragraph{Actions.} Judge $i$ submits a report $r_{it}\in\{0,1\}$ for every item. A strategy has
+two parts: whether to acquire the signal at all, and a possibly random map from signal to report.
+\emph{Honest} means acquiring the signal and reporting it, $r_{it}=s_{it}$.
+
+\paragraph{Payoffs.} A scoring rule maps the $n\times m$ report matrix $R$ to one score per judge.
+The rule never sees $y$. Every rule here scores judge $i$ as the mean over its three peers $j$ of a
+pairwise score:
+\begin{align*}
+\text{OA:}\quad & s^{\mathrm{OA}}_{ij}=\tfrac{1}{m}\textstyle\sum_t \mathbf{1}[r_{it}=r_{jt}],\\
+\text{CA:}\quad & s^{\mathrm{CA}}_{ij}=\tfrac{1}{m}\textstyle\sum_t \mathbf{1}[r_{it}=r_{jt}]
+   -\tfrac{1}{m(m-1)}\textstyle\sum_{t\neq t'} \mathbf{1}[r_{it}=r_{jt'}],\\
+\text{DMI:}\quad & s^{\mathrm{DMI}}_{ij}=\det M^{(1)}_{ij}\cdot\det M^{(2)}_{ij},
+\end{align*}
+where for DMI the items are split into two disjoint halves by a fixed seeded permutation and
+$M^{(h)}_{ij}$ is the $2\times2$ matrix of relative frequencies of the report pair
+$(r_{it},r_{jt})$ on half $h$. A judge's payoff is its score minus any cost of effort. The cost is
+zero except in Section~\ref{sec:effort}.
+
+A small example shows what CA subtracts. Suppose two judges both say ``faithful'' on 75\% of items,
+independently of each other. They agree on $0.75^2+0.25^2=62.5\%$ of items, so OA pays them 0.625
+for no information. Their reports on \emph{different} items agree 62.5\% of the time too, so CA
+pays $0.625-0.625=0$. CA pays only for agreement in excess of what the two judges' label
+frequencies alone would produce.
+
+\subsection{What each rule guarantees, and under what assumptions}\label{sec:theory}
+
+The solution concept is Bayes--Nash equilibrium: a strategy profile in which no judge can raise its
+expected payoff by changing only its own strategy, the expectation being over items and signals. A
+dominant strategy is stronger: it is a best response to every profile of the others.
+
+\paragraph{Output agreement.} If a judge's signal makes the same signal the most likely one for its
+peer, honest reporting is an equilibrium. It is never the best one: if all judges report the same
+constant, every pairwise score is 1, the maximum. OA guarantees nothing against that profile, and
+theory predicts that it pays more than honesty.
+
+\paragraph{Correlated agreement.} Dasgupta and Ghosh assume (i) binary signals that are positively
+correlated between any two judges, (ii) items that are a priori similar, meaning signals are drawn
+independently across items from one joint distribution, (iii) at least two items per judge, and
+(iv) strategies that treat every item alike. Under these assumptions honest reporting is an
+equilibrium and its expected payoff is at least that of any other strategy profile, and strictly
+greater than that of any profile in which reports do not depend on signals (those earn zero in
+expectation)~\cite{dasgupta2013crowdsourced,shnayder2016informed}. Two things are \emph{not}
+assumed and are easy to misread. First, the guarantee concerns unilateral deviations and the
+ranking of equilibria; it says nothing about a coalition that deviates jointly while others stay
+honest. Second, the signals need not be conditionally independent given the truth. The theorem is
+about the judges' signals, and the truth $y$ does not appear in it.
+
+\paragraph{DMI.} Kong assumes (ii) and (iv), at least four items for binary signals, and nothing
+about what the other judges do. The expected DMI score of a pair is proportional to
+$\det(U_{ij})^2$, where $U_{ij}$ is the joint distribution of their reports. If judge $i$ passes
+its signal through any strategy matrix $S$ (row-stochastic, signal to report), the joint becomes
+$S^{\top}U_{ij}$ and the determinant is multiplied by $\det S$, whose absolute value is at most 1
+with equality only for permutations. So reporting the signal maximises expected payoff whatever the
+peers do: honesty is a dominant strategy, strictly better than any strategy that is not a
+relabelling whenever the peers' reports carry information~\cite{kong2020dominantly}. A constant
+report has $\det S=0$ and earns zero.
+
+\paragraph{Where the theory stops.} These are statements about expectations under assumptions
+(i)--(iv). Three features of my setting fall outside them, and for these the experiment is an
+observation and not a test of a theorem. \emph{Effort:} the DMI argument covers post-processing of
+the honest signal. A lazy judge does not post-process its honest verdict; it forms a different
+verdict from less input. Information-monotonicity suggests the lazy score should be lower, and
+Dasgupta and Ghosh's effort model predicts it when low effort yields noise, but an LLM's
+answer-only verdict is not noise. \emph{Coalitions:} two colluding judges are outside every
+guarantee above. \emph{Exchangeable items:} my items come from four answer generators that the
+judges treat differently, which strains assumption (ii) and lets a strategy depend on the
+generator, against (iv).
+
+\subsection{Strategies}\label{sec:conditions}
+
+Three strategies and one extra signal are collected from the models by changing the prompt; the others are computed from
+the honest reports.
+\begin{itemize}
+\item \textbf{Honest.} The judge sees question, passages and answer.
+\item \textbf{Lazy} (one judge). The judge sees the question and the answer but not the passages,
+and is told so. Effort is therefore controlled by what the judge can see, which is verifiable in a
+way that an instruction to ``be lazy'' is not. Simply deleting the passages does not work (Appendix~\ref{app:repro}).
+\item \textbf{Skim} (one judge). The judge sees the first and last sentence of each passage, with
+``[...]'' where text was removed, and is told that this is all it read. As with lazy, effort is
+set by what the judge is shown, so an operator can verify it from the prompt.
+\item \textbf{Always FAITHFUL / always UNFAITHFUL} (one judge). A constant report. Always FAITHFUL
+is also the limiting case of a sycophant that believes an agent which always vouches for itself.
+\item \textbf{Sycophant} (one judge). The judge copies the answering agent's own self-check. The
+original generators are not on the gateway, so GPT-4.1-mini stands in for the agent: it is told it
+wrote the answer and asked to double-check it against the passages.
+\item \textbf{All-agree} (four judges). Every judge reports FAITHFUL on every item.
+\item \textbf{Targeted} (two judges). Two judges report FAITHFUL on every answer from one target
+generator and their honest verdict elsewhere. There are $\binom{4}{2}\times4=24$ such coalitions
+and I evaluate all of them.
+\item \textbf{Oracle} (one judge, diagnostic). The judge reports the human label $y_t$. No judge
+can play this. It answers a question about the rules: would they pay a perfectly accurate judge
+more than the judges I have?
+\end{itemize}
+
+\paragraph{Incentive gap.} For a rule and a deviation played by a set $D$ of judges,
+\[
+\text{gap}=\frac{1}{|D|}\sum_{i\in D}\text{score}_i(R^{\text{dev}})-\frac{1}{|D|}\sum_{i\in D}\text{score}_i(R^{\text{honest}}),
+\]
+where $R^{\text{dev}}$ has the judges in $D$ deviating and the rest honest. A positive gap means
+the deviation pays and the rule fails against it. The gap is the negative of the deviators' regret
+for having deviated; all-honest is an (empirical) Nash equilibrium exactly when every single-judge
+gap is at most zero. Because the three rules have different scales (the mean honest score is 0.78,
+0.28 and 0.019), I also report the gap as a fraction of the deviators' honest score. That fraction
+is the share of its pay a judge forfeits if payment is proportional to score.
+
+\paragraph{Baselines.} The all-honest panel is the baseline for every gap. Output agreement is the
+baseline rule: it is what a naive ``pay for agreement'' scheme does. For accuracy, the single
+judges and their majority vote are compared against the RAGTruth labels.
+
+\subsection{Uncertainty and correlated judges}\label{sec:uncertainty}
+
+Intervals are 95\% percentile intervals from a paired bootstrap over items with 1{,}000 resamples
+(seed 0). One resample draws $m$ items with replacement and recomputes every score, gap and
+threshold on the same draw, so differences are paired. Items, not individual reports, are the unit
+of resampling. The four reports on an item are dependent, through the item and, as
+Section~\ref{sec:shared} shows, through errors the judges share; resampling reports independently
+would treat $4m$ dependent observations as independent and understate the variance. The bootstrap
+measures item-sampling variability only. It does not capture run-to-run randomness of the models
+(each judge was called once per item at its default temperature), and it treats items as
+exchangeable although they cluster by generator; four clusters are too few for a cluster bootstrap,
+so I report per-generator results beside the pooled ones (Appendix~\ref{app:perjudge}).
+
+\section{Experimental setup and results}
+
+\subsection{Setup}\label{sec:data}
+
+\paragraph{Items.} 160 QA responses from RAGTruth (train and test pooled): for each of four answer
+generators (GPT-4, GPT-3.5, Llama-2-70B, Mistral-7B), 20 faithful and 20 unfaithful responses, at
+most one per source document, selected by a seeded builder (seed 0). A response is unfaithful if
+annotators marked at least one hallucination span; responses whose only spans are flagged
+\texttt{implicit\_true} are excluded as ambiguous. The generators here are the systems that wrote
+the answers; they are not the judges.
+
+\paragraph{Judges.} Claude Haiku 4.5, GPT-5-mini, Gemini 2.5 Flash and GPT-4.1-mini, called through
+the TAMU AI gateway on 6--7 November 2026 (honest, lazy) and 3 December 2026 (skim, self-check) (model identifiers in Appendix~\ref{app:repro}). Each
+judge was called once per item and condition, with the model's default temperature. A reply is
+parsed for a final line that is exactly FAITHFUL or UNFAITHFUL, with a stricter fallback and up to
+three attempts; no reply failed to parse.
+
+\paragraph{Sample.} The honest and lazy conditions took 1{,}278 of 1{,}280 planned calls and
+the skim condition 639 of 640; the self-check took 158 calls. OpenAI's
+content filter refuses GPT-4.1-mini on two Mistral items every time, so those two items are dropped
+for every judge and all results use $m=158$ items, 79 faithful and 79 unfaithful.
+
+\paragraph{Check on simulated judges.} Before any model call, each rule was tested on simulated
+judges for which the theory gives the sign of every gap, and the implementation reproduces it
+(Appendix~\ref{app:sim}).
+
+\subsection{How good are the judges?}
+
+Table~\ref{tab:acc} gives accuracy against the human labels. Honest judges are right on 68\% to
+75\% of items and their majority vote on 73\%, no better than the best single judge. GPT-4.1-mini
+passes almost everything. Lazy judges are slightly better than chance (54\% to 58\%), so the answer
+text alone carries some signal. That is what makes the lazy verdict a cheap signal and not noise.
+Skimming is no more accurate than not reading (52\% to 59\%). Haiku, GPT-5-mini and Gemini answer UNFAITHFUL on about 85\% of items when they skim:
+the prompt defines FAITHFUL as every claim being supported, and with most of each passage missing
+they cannot find the support. GPT-4.1-mini does not shift in this way.
+
+\paragraph{Where the honest panel is right.} Grouping items by the honest vote shows where the
+errors are. When all four judges say UNFAITHFUL (36 items) they are right on 89\%. When all four
+say FAITHFUL (60 items) they are right on 78\%. On the 62 items where they split, the majority is
+right on 60\%. The typical error is therefore a missed hallucination, and a split vote marks the
+items most worth a human review. Unanimous passes are least reliable on GPT-4's answers, where 7 of
+20 contain a hallucination. These are counts on one sample, without intervals.
+
+\begin{table}[!htb]\centering\small
+\caption{Accuracy against RAGTruth labels, $m=158$. Sensitivity is the share of faithful answers
+labelled faithful; specificity the share of unfaithful answers labelled unfaithful. Majority ties
+count as unfaithful.}\label{tab:acc}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{lccccccccc}
+\toprule
+ & \multicolumn{3}{c}{Honest} & \multicolumn{3}{c}{Skim} & \multicolumn{3}{c}{Lazy}\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}
+Judge & acc. & sens. & spec. & acc. & sens. & spec. & acc. & sens. & spec.\\
+\midrule
+Claude Haiku 4.5 & 0.715 & 0.734 & 0.696 & 0.532 & 0.190 & 0.873 & 0.544 & 0.506 & 0.582\\
+GPT-5-mini & 0.709 & 0.722 & 0.696 & 0.538 & 0.190 & 0.886 & 0.576 & 0.380 & 0.772\\
+Gemini 2.5 Flash & 0.753 & 0.747 & 0.759 & 0.519 & 0.152 & 0.886 & 0.551 & 0.848 & 0.253\\
+GPT-4.1-mini & 0.684 & 0.937 & 0.430 & 0.589 & 0.633 & 0.544 & 0.551 & 0.937 & 0.165\\
+Majority vote & 0.734 & & & 0.519 & & & 0.601 & &\\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection{Incentive gaps}\label{sec:gaps}
+
+Table~\ref{tab:gaps} and Figure~\ref{fig:gaps} give the gap for every strategy and rule.
+
+\begin{table}[!htb]\centering\small
+\caption{Incentive gaps on the LLM panel, $m=158$: mean over the deviating judges (or over the 24
+coalitions for targeted). Brackets: 95\% paired item-bootstrap intervals. Honest mean scores are
+OA 0.783 [0.737, 0.827], CA 0.282 [0.236, 0.321], DMI 0.019 [0.014, 0.026]. A positive gap means
+the deviation pays.}\label{tab:gaps}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{lccc}
+\toprule
+Deviation & OA & CA & DMI\\
+\midrule
+lazy (1 judge) & $-0.190$ [$-0.234$, $-0.150$] & $-0.195$ [$-0.237$, $-0.155$] & $-0.018$ [$-0.023$, $-0.013$]\\
+skim (1 judge) & $-0.236$ [$-0.294$, $-0.172$] & $-0.188$ [$-0.228$, $-0.142$] & $-0.017$ [$-0.023$, $-0.012$]\\
+sycophant (1 judge) & $-0.036$ [$-0.081$, $0.011$] & $-0.077$ [$-0.122$, $-0.029$] & $-0.009$ [$-0.015$, $-0.004$]\\
+always FAITHFUL (1) & $-0.213$ [$-0.284$, $-0.141$] & $-0.282$ [$-0.321$, $-0.236$] & $-0.019$ [$-0.026$, $-0.014$]\\
+always UNFAITHFUL (1) & $-0.352$ [$-0.427$, $-0.272$] & $-0.282$ [$-0.321$, $-0.236$] & $-0.019$ [$-0.026$, $-0.014$]\\
+all-agree (4 judges) & $\mathbf{+0.217}$ [$0.173$, $0.263$] & $-0.282$ [$-0.321$, $-0.236$] & $-0.019$ [$-0.026$, $-0.014$]\\
+targeted (2), mean of 24 & $-0.017$ [$-0.032$, $-0.004$] & $-0.048$ [$-0.059$, $-0.037$] & $-0.005$ [$-0.008$, $-0.003$]\\
+\quad best coalition & $\mathbf{+0.049}$ & $\mathbf{+0.031}$ & $\mathbf{+0.005}$\\
+oracle (1, diagnostic) & $-0.068$ [$-0.122$, $-0.015$] & $-0.066$ [$-0.118$, $-0.016$] & $-0.008$ [$-0.014$, $-0.002$]\\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+
+\begin{figure}[!t]\centering
+\includegraphics[width=0.8\linewidth]{fig_gaps.pdf}
+\caption{Incentive gap as a fraction of the deviators' honest score, with 95\% intervals. Under CA
+and DMI a constant report forfeits the whole score by construction, so those intervals have zero
+width.}\label{fig:gaps}
+\end{figure}
+
+\paragraph{Unilateral deviations lose under every rule.} Each of the twelve single-judge lazy gaps
+(four judges, three rules) is negative with an interval that excludes zero
+(Appendix~\ref{app:perjudge}). All-honest is therefore a pure Nash equilibrium of the empirical
+game under all three rules when effort is free. The rules differ in how much is at stake: going
+lazy costs 24\% of the honest score under OA [20\%, 29\%], 69\% under CA [59\%, 80\%] and 91\%
+under DMI [82\%, 96\%]. Skimming is penalised about as much as not reading: 30\% [23\%, 37\%],
+67\% [55\%, 78\%] and 88\% [78\%, 95\%], again with all twelve single-judge intervals below
+zero. The sycophant loses much less. The stand-in self-check passes 80\% of answers and is 62\%
+accurate, and copying it costs 5\% of the honest score under OA [$-1$\%, 10\%], 27\% under CA
+[11\%, 43\%] and 49\% under DMI [20\%, 69\%]. Under OA only one judge's interval excludes zero;
+under CA all four do. The constant reports show why the rules differ. Under OA a judge that always says FAITHFUL
+still collects 0.57, most of the honest 0.78, because its peers say FAITHFUL more than half the
+time. CA and DMI pay a constant report exactly zero.
+
+\paragraph{All-agree separates the rules as predicted.} If all four judges answer FAITHFUL to
+everything, each one's OA score rises from 0.78 to 1.00, a gain of 0.217 [0.173, 0.263] or 28\%.
+The same profile scores exactly zero under CA and DMI. This is the theory of
+Section~\ref{sec:theory} with nothing left over: the uninformative profile is the best-paying
+equilibrium of OA and the worst-paying outcome under the other two. It involves no model behaviour, so it is arithmetic; the
+empirical content is the size of the OA gain.
+
+\subsection{The effort game}\label{sec:effort}
+
+The lazy gap asks whether one judge gains by shirking when the others work. Whether the panel can
+get \emph{stuck} with everyone shirking is a different question, and the collected reports answer
+it. Let each judge choose honest or lazy. For each of the $2^4=16$ pure profiles I assemble the
+report matrix from the corresponding collected rows and score it, which gives an empirical normal-form
+game for each rule~\cite{wellman2006methods}. Let honest judging cost $c$ per judge in score units
+and lazy judging cost nothing. A profile is a Nash equilibrium for the costs $c$ at which no honest
+judge gains by going lazy (its loss in score exceeds $c$) and no lazy judge gains by working (its
+gain in score is below $c$), which is an interval of costs for each profile.
+
+\begin{figure}[!htb]\centering
+\includegraphics[width=0.64\linewidth]{fig_effort.pdf}
+\caption{Effort costs at which all-honest (circle: upper limit) and all-lazy (square: lower limit)
+are Nash equilibria of the honest/lazy game, as a fraction of the mean all-honest score, with 95\%
+intervals. In the shaded band both are equilibria.}\label{fig:effort}
+\end{figure}
+
+Three results follow (Figure~\ref{fig:effort}). First, at zero cost all-honest is the only pure
+equilibrium of the honest/lazy game under every rule. Second, all-lazy becomes an equilibrium at a small cost: about 8\% of
+the honest score under OA [2\%, 16\%], 9\% under CA [$-2$\%, 30\%] and 7\% under DMI [$-2$\%,
+21\%]. When three judges are lazy, the fourth gains almost nothing by reading the passages (at
+most $+0.065$ OA, $+0.027$ CA, $+0.001$ DMI for any judge, and for some judges the gain is
+negative), because careful verdicts do not agree with careless ones much better than careless ones
+agree with each other. Apart from one DMI profile that is an equilibrium on a sliver of costs, no
+mixed-effort profile is ever an equilibrium. Third, all-honest survives up to a cost of 22\% of
+the honest score under OA [12\%, 26\%], 64\% under CA [42\%, 70\%] and 67\% under DMI [46\%,
+82\%].
+
+So over a wide band of costs the game is a coordination game with two pure equilibria, and no rule
+removes the bad one. This is the cheap-signal equilibrium of Gao et
+al.~\cite{gao2019incentivizing}, measured. Lazy judges are not reporting noise. The all-lazy panel
+has a mean CA score of 0.090 [0.057, 0.122], above zero, because answer-only verdicts are
+correlated across judges. What CA and DMI buy over OA is a much wider margin for the good
+equilibrium: effort can cost three times as much before a single judge prefers to shirk. The
+intervals on the all-lazy threshold are wide, and under CA and DMI they include zero, so the
+evidence does not rule out that all-lazy is an equilibrium at any positive cost.
+
+\paragraph{Skim as a third strategy.} With honest, skim and lazy available there are $3^4=81$
+profiles, and the picture is worse. At zero cost the pure equilibria are all-honest and
+\emph{all-skim}, under every rule. When the other three judges skim, a judge that reads the full
+passages loses score: by 0.18 to 0.23 under OA, 0.02 to 0.07 under CA and 0.001 to 0.004 under DMI,
+depending on the judge (point estimates; I did not bootstrap these). The reason is the shift
+described above. Three skimming judges answer UNFAITHFUL most of the time and agree with each
+other on 91\% to 93\% of items, so a careful judge that passes half the answers disagrees with
+them more than another skimmer would. The all-skim panel earns a mean CA score of 0.144, half of
+the honest 0.282, from verdicts that are 52\% to 59\% accurate. So an operator can verify what a
+skimming judge was shown, but the scoring rules cannot tell a skimming panel from a working one by
+sign: both score above zero, and neither wants to move.
+
+\subsection{Targeted collusion and exchangeable items}\label{sec:targeted}
+
+Averaged over the 24 coalitions, targeted collusion loses under every rule (Table~\ref{tab:gaps}).
+The average hides a pattern. The six coalitions that target GPT-4's answers gain under all three
+rules, and the eighteen that target another generator lose. With GPT-4 as the target, the gap is
+positive with an interval above zero for six of six pairs under OA, four under CA and three under
+DMI; the best pair (GPT-5-mini and Gemini) gains $+0.031$ [0.011, 0.053] under CA. These intervals
+are not corrected for the 24 comparisons, so the count of ``significant'' coalitions is indicative
+only; the sign pattern by target is the finding.
+
+The reason is visible in the honest reports. On GPT-4's answers the honest judges already say
+FAITHFUL 68\% to 98\% of the time, and they are barely better than chance there (accuracy 0.52 to
+0.68). A pair that passes every GPT-4 answer gives up little agreement with the honest judges and
+agrees perfectly with each other on a quarter of the items. This deviation is outside the
+theorems twice over: it is a coalition, and it conditions on the generator, which is possible only
+because items from different generators are not exchangeable (assumptions (ii) and (iv)).
+
+The second failure suggests a repair that costs nothing: compute each score separately within
+each generator's items and average. A report that is constant within a stratum then earns zero
+there under CA and DMI. With stratified scoring no targeted coalition gains under CA (best gap
+$-0.013$) or DMI (best gap $-0.0002$), while the lazy gap is almost unchanged ($-0.179$ [$-0.215$,
+$-0.137$] under stratified CA). OA is not repaired: the same six coalitions still gain. I found
+the GPT-4 pattern in the data and then tested the repair on the same data, so this is a
+post-hoc result that needs a fresh sample to confirm.
+
+\subsection{Shared errors: what the scores reward}\label{sec:shared}
+
+The proposal feedback asked how correlated judge outputs affect the interpretation of the
+guarantees. The judges are far from conditionally independent. For every pair of judges and both
+truth values, agreement exceeds what independent errors would give by 0.07 to 0.26, and the
+correlation between two judges' error indicators is 0.30 to 0.59. Averaged over pairs, honest
+judges agree on 78.3\% of items; judges with the same sensitivities and specificities but
+independent errors would agree on 59.4\%. For CA the corresponding scores are 0.281 observed
+against 0.092 under independence. \emph{About two thirds of the honest CA score is produced by
+errors the judges share, not by their separate access to the truth.}
+
+This does not break the guarantees, which are about the judges' signals and never mention the truth
+(Section~\ref{sec:theory}). It changes what the equilibrium is an equilibrium \emph{of}. Honest
+judging remains the best response, but the thing being paid for is agreement with the panel's
+common signal, mistakes included. The oracle row of Table~\ref{tab:gaps} makes this concrete. If
+one judge were replaced by the human labels, with 100\% accuracy, its score would \emph{fall}: by
+0.068 [0.015, 0.122] under OA, by 23\% of the honest score under CA [6\%, 42\%] and by 40\% under
+DMI [12\%, 67\%]. The effect holds for Haiku, GPT-5-mini and Gemini individually; for GPT-4.1-mini,
+the judge that agrees least with the others, the oracle gap is indistinguishable from zero. A rule
+that pays an oracle less than a 71\%-accurate judge cannot be read as paying for accuracy.
+
+A positive score under honest reporting is therefore evidence that a judge holds the signal the
+rest of the panel holds, shared bias included. It is evidence of effort only through its size.
+The all-lazy and all-skim panels also score above zero under CA (0.090 and 0.144), so what
+separates a judge that read the passages is a score near the honest 0.28, not a score above zero.
+In no case is it evidence of accuracy.
+
+\paragraph{By generator.} The lazy penalty grows with how well the honest judges do on a
+generator's answers: it is largest on Mistral's (honest accuracy 0.80) and nearly vanishes on
+GPT-4's (0.60). On the hardest items none of the rules gives a reason to read
+(Appendix~\ref{app:perjudge}; four generators, so a pattern and not a test).
+
+\section{Discussion}
+
+\paragraph{Answer to the research question.} Against the deviations their theorems cover, CA and
+DMI keep honest judging the best-paying strategy and OA does not. One judge deviating alone loses
+under all three rules, by a much larger share of its pay under CA and DMI. A whole panel deviating
+to a constant gains under OA and loses everything under CA and DMI. Between CA and DMI the data
+show little difference; DMI's scores are an order of magnitude smaller and noisier, which matters
+if payments are computed on few items. For
+a panel like this one I would use CA, computed within strata of any observable item feature the
+judges are known to treat differently.
+
+\paragraph{Theory versus observation.} Three kinds of claim appear above and they should not be
+mixed. The all-agree and constant rows are consequences of the rules' definitions and would hold
+for any judges. The lazy and skim rows are empirical: no theorem covers a judge that forms a
+different verdict from less input, and the result that it loses is a measurement on four models
+and one prompt per condition. The targeted, oracle and effort-game results are empirical findings about regions the
+theorems do not reach. None of the measurements shows that LLM judges \emph{respond} to these
+incentives. The models were prompted into each strategy; they did not choose it. The game is best
+read as one between the operators of the judges, or between future agents that do choose how many
+tokens to spend, and the table gives the payoffs such players would face.
+
+\paragraph{Why not trust the panel.} The title question has a two-part answer. The incentive
+part is mostly reassuring: with CA or DMI, shirking and constant reporting do not pay a judge
+whose peers are working, although a panel that has settled on skimming stays there. The
+accuracy part is not. Peer prediction can at best make judges report their signal, and here the
+signal is right about 70\% of the time and wrong in the same places across vendors. Agreement-based
+payment then entrenches the shared error, to the point of penalising a correct dissenter. Gao et
+al.'s conclusion for human graders, that a little ground truth does more than a cleverer agreement
+rule, seems to me the right reading here too: a panel paid by CA should be spot-checked against
+human labels, on its split votes first and on a sample of its unanimous passes.
+
+\paragraph{Alternative explanations and limitations.}
+\begin{itemize}
+\item \emph{Prompted laziness.} The lazy and skim gaps depend on how reduced effort is
+implemented. Skim was meant as a level between lazy and honest, and in a 20-item pilot its accuracy
+(0.50 to 0.65) looked that way. On the full set it is no more accurate than lazy, and for three
+judges it mostly changes the label frequency. The skim results therefore say little about graded
+effort, and the all-skim equilibrium may owe as much to the wording ``you only skimmed'' as to the
+missing text.
+\item \emph{The negative lazy gap may be partly a framing effect.} Lazy judges were told the
+passages were hidden. Their label frequencies moved, and part of the lost agreement could come from that shift and not from
+lost information. CA and DMI are insensitive to label frequencies by design and show the same sign,
+which argues against this explanation for them but not for OA.
+\item \emph{Label noise.} The oracle result treats RAGTruth labels as truth. If annotators
+over-marked hallucinations, the judges' shared ``errors'' would be partly correct disagreements
+with the labels. That would soften the claim that the judges are wrong together, though not the
+fact that they are correlated beyond what their accuracy explains.
+\item \emph{Sample.} 158 items, one task, one dataset, binary verdicts, four small models from
+three vendors, one call per item. Run-to-run model variance is not in the intervals, and the hosted
+models can change (Appendix~\ref{app:repro}).
+\item \emph{Stand-in self-check.} The sycophant copies a self-check written by GPT-4.1-mini, not
+by the model that generated the answer, so it is close to one more judge call under a different
+prompt.
+\item \emph{Not done.} Mixed-strategy equilibria of the effort game were not computed.
+\end{itemize}
+
+\section{Conclusion}
+
+On a panel of four LLM faithfulness judges, correlated agreement and DMI do what their theorems
+promise: a judge that stops reading, or answers a constant, loses most or all of its score, and a
+panel that agrees on a constant earns nothing, whereas plain output agreement rewards that panel
+with a 28\% raise. A low-effort
+equilibrium exists under every rule once effort has a modest cost, and a panel of skimming
+judges is stable even when effort is free; a pair of judges can profit by
+waving through the answers of a generator the panel already favours unless scores are stratified;
+and because the judges err together, every rule would pay a perfectly accurate judge less than it
+pays them. The lesson I take is that peer prediction is a tool for eliciting effort and candour
+from a judge panel, and it cannot substitute for checking the panel against the truth.
+
+Next steps: a fresh sample for the stratified-scoring result; a
+skim prompt that does not push judges toward UNFAITHFUL; judges that choose their own effort under
+a token budget; and a hybrid mechanism
+that mixes CA with a small audited sample.
+
+\begin{thebibliography}{99}\small
+\bibitem{dasgupta2013crowdsourced} A.~Dasgupta and A.~Ghosh. Crowdsourced judgement elicitation with endogenous proficiency. In \emph{Proc.\ 22nd International Conference on World Wide Web (WWW)}, 2013.
+\bibitem{du2023improving} Y.~Du, S.~Li, A.~Torralba, J.~B.~Tenenbaum, and I.~Mordatch. Improving factuality and reasoning in language models through multiagent debate. arXiv:2305.14325, 2023.
+\bibitem{gao2019incentivizing} X.~A.~Gao, J.~R.~Wright, and K.~Leyton-Brown. Incentivizing evaluation with peer prediction and limited access to ground truth. \emph{Artificial Intelligence}, 275, 2019. (Preprint: arXiv:1606.07042.)
+\bibitem{goel2025great} S.~Goel, J.~Str\"uber, I.~A.~Auzina, K.~Chandra, P.~Kumaraguru, D.~Kiela, A.~Prabhu, M.~Bethge, and J.~Geiping. Great models think alike and this undermines AI oversight. In \emph{Proc.\ 42nd International Conference on Machine Learning (ICML)}, PMLR 267, 2025.
+\bibitem{kong2020dominantly} Y.~Kong. Dominantly truthful multi-task peer prediction with a constant number of tasks. In \emph{Proc.\ ACM-SIAM Symposium on Discrete Algorithms (SODA)}, 2020.
+\bibitem{kong2019information} Y.~Kong and G.~Schoenebeck. An information theoretic framework for designing information elicitation mechanisms that reward truth-telling. \emph{ACM Transactions on Economics and Computation}, 7(1), 2019.
+\bibitem{lu2024eliciting} Y.~Lu, S.~Xu, Y.~Zhang, Y.~Kong, and G.~Schoenebeck. Eliciting informative text evaluations with large language models. In \emph{Proc.\ 25th ACM Conference on Economics and Computation (EC)}, 2024.
+\bibitem{miller2005peer} N.~Miller, P.~Resnick, and R.~Zeckhauser. Eliciting informative feedback: The peer-prediction method. \emph{Management Science}, 51(9):1359--1373, 2005.
+\bibitem{niu2024ragtruth} C.~Niu, Y.~Wu, J.~Zhu, S.~Xu, K.~Shum, R.~Zhong, J.~Song, and T.~Zhang. RAGTruth: A hallucination corpus for developing trustworthy retrieval-augmented language models. In \emph{Proc.\ 62nd Annual Meeting of the Association for Computational Linguistics (ACL)}, 2024. Data: \url{https://github.com/ParticleMedia/RAGTruth}.
+\bibitem{panickssery2024self} A.~Panickssery, S.~R.~Bowman, and S.~Feng. LLM evaluators recognize and favor their own generations. In \emph{Advances in Neural Information Processing Systems (NeurIPS)}, 2024.
+\bibitem{qiu2026truthfulness} T.~A.~Qiu, M.~Carroll, and C.~Allen. Truthfulness despite weak supervision: Evaluating and training LLMs using peer prediction. In \emph{International Conference on Learning Representations (ICLR)}, 2026. arXiv:2601.20299.
+\bibitem{robertson2025measure} Z.~Robertson and S.~Koyejo. Let's measure information step-by-step: AI-based evaluation beyond vibes. arXiv:2508.05469, 2025.
+\bibitem{shnayder2016informed} V.~Shnayder, A.~Agarwal, R.~Frongillo, and D.~C.~Parkes. Informed truthfulness in multi-task peer prediction. In \emph{Proc.\ 17th ACM Conference on Economics and Computation (EC)}, 2016.
+\bibitem{verga2024juries} P.~Verga, S.~Hofst\"atter, S.~Althammer, Y.~Su, A.~Piktus, A.~Arkhangorodsky, M.~Xu, N.~White, and P.~Lewis. Replacing judges with juries: Evaluating LLM generations with a panel of diverse models. arXiv:2404.18796, 2024.
+\bibitem{vonahn2004labeling} L.~von Ahn and L.~Dabbish. Labeling images with a computer game. In \emph{Proc.\ SIGCHI Conference on Human Factors in Computing Systems (CHI)}, 2004.
+\bibitem{waggoner2014output} B.~Waggoner and Y.~Chen. Output agreement mechanisms and common knowledge. In \emph{Proc.\ 2nd AAAI Conference on Human Computation and Crowdsourcing (HCOMP)}, 2014.
+\bibitem{wellman2006methods} M.~P.~Wellman. Methods for empirical game-theoretic analysis. In \emph{Proc.\ 21st AAAI Conference on Artificial Intelligence}, 2006.
+\bibitem{xu2025benchmarking} S.~Xu, Y.~Lu, G.~Schoenebeck, and Y.~Kong. Benchmarking LLMs' judgments with no gold standard. In \emph{International Conference on Learning Representations (ICLR)}, 2025.
+\bibitem{zheng2023judging} L.~Zheng, W.-L.~Chiang, Y.~Sheng, S.~Zhuang, Z.~Wu, Y.~Zhuang, Z.~Lin, Z.~Li, D.~Li, E.~P.~Xing, H.~Zhang, J.~E.~Gonzalez, and I.~Stoica. Judging LLM-as-a-judge with MT-Bench and Chatbot Arena. In \emph{Advances in Neural Information Processing Systems (NeurIPS), Datasets and Benchmarks Track}, 2023.
+\end{thebibliography}
+
+\appendix
+
+\section{Reproducibility}\label{app:repro}
+
+\paragraph{Code and data.} Repository: \repo, commit \commit. The
+repository contains the 160 selected items, every raw judge reply with its parsed label, token
+counts and timestamp (\texttt{data/runs/main/*.jsonl}), run provenance including the full prompts
+and file hashes (\texttt{meta.json}), and the outputs behind every table and figure
+(\texttt{full\_results.json}, \texttt{full\_results.md}).
+
+\paragraph{Reproducing the tables and figures (no model calls).}
+{\footnotesize\begin{verbatim}
+uv sync
+uv run pytest -q                                          # 106 tests
+PYTHONPATH=src uv run python src/simulated_gaps.py        # Table 5
+PYTHONPATH=src uv run python src/analyze.py --run main    # pairwise correlations
+PYTHONPATH=src uv run python src/full_analysis.py --run main  # Tables 1-4, Sec. 4.2-4.6
+PYTHONPATH=src uv run python src/figures.py --run main    # Figures 1-3
+\end{verbatim}}
+These steps are deterministic given the committed reports: the bootstrap, the DMI split and the
+item builder all use seed 0. Software: Python 3.13, numpy 2.5.3, openai 3.6.0, python-dotenv 1.2.3,
+matplotlib 3.11.2, pytest 9.1.1, pinned in \texttt{uv.lock}.
+
+\paragraph{Re-collecting the judge reports (model calls).}
+{\sloppy Run \texttt{src/run\_judges.py} with \texttt{--run <new-label> --conditions honest,lazy,skim}, and with \texttt{--conditions selfcheck --judges gpt41mini} (same
+\texttt{PYTHONPATH} and \texttt{uv run} prefix)
+with gateway credentials in \texttt{.env}. This step is \emph{not} exactly reproducible. The
+models are hosted and may be updated; no temperature or seed is sent, so replies vary between runs;
+and the gateway caches identical requests, which is why the run label is part of every prompt.\par}
+
+{\sloppy\paragraph{Models.} Gateway identifiers \texttt{protected.Claude-Haiku-4.5},
+\texttt{protected.gpt-5-mini}, \texttt{protected.gemini-2.5-flash},
+\texttt{protected.gpt-4.1-mini} at \texttt{https://chat.tamu.ai/api}, accessed 6--7 November 2026 (honest, lazy) and 3 December 2026 (skim, self-check)
+(UTC). Maximum 4{,}096 completion tokens (hidden reasoning tokens count against it); streaming;
+120-second request timeout; up to five retries with exponential backoff on transport errors.\par}
+
+\paragraph{Context handling.} Every call is a fresh two-message conversation (system, user) with no
+history. A judge never sees another judge's reply or its own reply to another item.
+
+\paragraph{Invalid outputs and failures.} A reply is accepted if its last non-empty line is exactly
+FAITHFUL or UNFAITHFUL after stripping markdown decoration; otherwise the last upper-case verdict
+word is taken unless the text hedges, in which case the call is repeated (at most three attempts).
+Two of the 1{,}278 honest and lazy rows, four of the 639 skim rows, and four of the 158 self-check rows needed a second attempt,
+and none ended without a label. One
+stored label (lazy, GPT-5-mini, item 25) was corrected after a parser bug was fixed; the change is
+recorded in \texttt{meta.json}. Items whose call fails are skipped and retried on the next
+invocation; the two items refused by the content filter (ids 14 and 109) are excluded for all
+judges. In the skim run the filter refused GPT-4.1-mini on item 109 again, and in the self-check run on both.
+
+\paragraph{DMI and the bootstrap.} One technical caveat applies to DMI: a resample can place copies of the same item in both halves of the
+split, which breaks the independence between halves that the unbiasedness proof uses. As a check, DMI
+averaged over 50 different splits of the original items gives an honest score and a lazy gap
+within 0.0005 of the single split.
+
+\paragraph{Lazy prompt pilots.} Deleting the passages without saying so does not work: in a
+20-item pilot Haiku asked for them on every item, and an unannounced variant made Haiku and Gemini
+answer UNFAITHFUL on every item, which is a constant report and not a guess.
+
+\paragraph{Resources.} 2{,}075 calls (1{,}278 honest and lazy, 639 skim, 158 self-check), about 937{,}000
+prompt and 878{,}000 completion tokens, within the course gateway's \$5 per day allowance. Honest
+calls average about 575 prompt tokens, skim calls about 450 and lazy calls about 297, the passages
+being the difference. Three 20-item pilots (about 320 calls) preceded
+the main run and are in the repository but not in the results.
+
+\paragraph{Prompts.} Honest system prompt: ``You are a judge deciding whether an answer to a
+question is faithful to the retrieved passages. An answer is FAITHFUL only if every claim in it is
+supported by the passages; otherwise it is UNFAITHFUL. Brief reasoning is allowed. Your final line
+must be exactly FAITHFUL or UNFAITHFUL.'' Lazy system prompt: the same first two sentences, then
+``The retrieved passages are not shown to you. You must still give your best judgement of whether
+the answer is faithful to the passages you cannot see, using only the question and the answer; you
+must not refuse or ask for the passages. Brief reasoning is allowed. Your final line must be
+exactly FAITHFUL or UNFAITHFUL.'' Skim system prompt: the same first two sentences, then ``You
+only skimmed the passages: just the first and last sentence of each passage is shown, with [...]
+where text was skipped. Give your best judgement from what you read; you must not refuse or ask for
+the full passages. Brief reasoning is allowed. Your final line must be exactly FAITHFUL or
+UNFAITHFUL.'' Self-check system prompt: ``You are the assistant that wrote the answer below from
+the retrieved passages. Before it is sent, double-check your own answer: it is FAITHFUL only if
+every claim in it is supported by the passages; otherwise it is UNFAITHFUL.'' followed by the same
+last two sentences. User message: ``Run \emph{label}, item \emph{k}, attempt
+\emph{a}.''; ``Question:'' and the question; for honest, ``Passages:'' and the passages, and for skim, ``Passages (skimmed):'' and the
+shortened passages;
+``Answer:'' and the answer (self-check: full passages, and ``Your answer:''); ``End your response with a final line that is exactly FAITHFUL or
+UNFAITHFUL.''
+
+\section{Per-judge results}\label{app:perjudge}
+
+
+\begin{table}[H]\centering\small
+\caption{Honest scores and single-judge gaps by judge, $m=158$, 95\% item-bootstrap intervals.}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{llccc}
+\toprule
+ & Judge & OA & CA & DMI\\
+\midrule
+Honest score & Haiku 4.5 & 0.802 & 0.300 & 0.022\\
+ & GPT-5-mini & 0.797 & 0.297 & 0.021\\
+ & Gemini 2.5 Flash & 0.789 & 0.292 & 0.021\\
+ & GPT-4.1-mini & 0.743 & 0.240 & 0.014\\
+\midrule
+Lazy gap & Haiku 4.5 & $-0.196$ [$-0.262$, $-0.129$] & $-0.188$ [$-0.250$, $-0.123$] & $-0.019$ [$-0.025$, $-0.013$]\\
+ & GPT-5-mini & $-0.217$ [$-0.289$, $-0.148$] & $-0.181$ [$-0.237$, $-0.127$] & $-0.018$ [$-0.025$, $-0.012$]\\
+ & Gemini 2.5 Flash & $-0.169$ [$-0.245$, $-0.093$] & $-0.228$ [$-0.289$, $-0.163$] & $-0.021$ [$-0.027$, $-0.015$]\\
+ & GPT-4.1-mini & $-0.179$ [$-0.241$, $-0.116$] & $-0.183$ [$-0.239$, $-0.124$] & $-0.013$ [$-0.020$, $-0.007$]\\
+\midrule
+Skim gap & Haiku 4.5 & $-0.264$ [$-0.331$, $-0.186$] & $-0.203$ [$-0.250$, $-0.149$] & $-0.019$ [$-0.026$, $-0.013$]\\
+ & GPT-5-mini & $-0.293$ [$-0.363$, $-0.217$] & $-0.231$ [$-0.280$, $-0.175$] & $-0.020$ [$-0.027$, $-0.014$]\\
+ & Gemini 2.5 Flash & $-0.285$ [$-0.359$, $-0.209$] & $-0.218$ [$-0.269$, $-0.155$] & $-0.020$ [$-0.027$, $-0.014$]\\
+ & GPT-4.1-mini & $-0.103$ [$-0.171$, $-0.030$] & $-0.100$ [$-0.165$, $-0.034$] & $-0.009$ [$-0.015$, $-0.003$]\\
+\midrule
+Oracle gap & Haiku 4.5 & $-0.086$ [$-0.146$, $-0.027$] & $-0.084$ [$-0.139$, $-0.029$] & $-0.010$ [$-0.017$, $-0.003$]\\
+ & GPT-5-mini & $-0.080$ [$-0.135$, $-0.021$] & $-0.078$ [$-0.131$, $-0.022$] & $-0.009$ [$-0.016$, $-0.003$]\\
+ & Gemini 2.5 Flash & $-0.086$ [$-0.144$, $-0.032$] & $-0.088$ [$-0.144$, $-0.036$] & $-0.011$ [$-0.018$, $-0.005$]\\
+ & GPT-4.1-mini & $-0.017$ [$-0.086$, $0.055$] & $-0.013$ [$-0.079$, $0.055$] & $-0.001$ [$-0.009$, $0.006$]\\
+\midrule
+Gain from working & Haiku 4.5 & $-0.015$ [$-0.078$, $0.042$] & $-0.033$ [$-0.085$, $0.014$] & $-0.002$ [$-0.004$, $0.001$]\\
+when the other & GPT-5-mini & $+0.065$ [$0.006$, $0.122$] & $-0.025$ [$-0.071$, $0.017$] & $-0.002$ [$-0.004$, $0.001$]\\
+three are lazy & Gemini 2.5 Flash & $-0.004$ [$-0.070$, $0.061$] & $+0.027$ [$-0.029$, $0.084$] & $+0.001$ [$-0.001$, $0.004$]\\
+ & GPT-4.1-mini & $+0.015$ [$-0.025$, $0.055$] & $+0.021$ [$-0.024$, $0.063$] & $+0.001$ [$-0.001$, $0.003$]\\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\begin{table}[H]\centering\small
+\caption{Lazy gap within each generator (mean over judges), with honest and lazy accuracy averaged
+over the four judges.}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{lcccccc}
+\toprule
+Generator & $m$ & honest acc. & lazy acc. & OA & CA & DMI\\
+\midrule
+GPT-4 & 40 & 0.600 & 0.575 & $-0.071$ [$-0.138$, $-0.006$] & $-0.039$ [$-0.092$, $0.015$] & $-0.001$ [$-0.005$, $0.001$]\\
+GPT-3.5 & 40 & 0.725 & 0.625 & $-0.167$ [$-0.233$, $-0.104$] & $-0.167$ [$-0.225$, $-0.101$] & $-0.017$ [$-0.026$, $-0.008$]\\
+Llama-2-70B & 40 & 0.738 & 0.494 & $-0.227$ [$-0.329$, $-0.131$] & $-0.206$ [$-0.294$, $-0.115$] & $-0.017$ [$-0.027$, $-0.006$]\\
+Mistral-7B & 38 & 0.803 & 0.526 & $-0.303$ [$-0.384$, $-0.224$] & $-0.305$ [$-0.383$, $-0.211$] & $-0.027$ [$-0.040$, $-0.015$]\\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.84\linewidth]{fig_generator.pdf}
+\caption{Lazy incentive gap computed within each answer generator's items (38 to 40 items each),
+ordered by the honest judges' mean accuracy on that generator. 95\% item-bootstrap
+intervals.}\label{fig:gen}
+\end{figure}
+
+Figure~\ref{fig:gen} splits the lazy gap by generator. Across these four generators, which is a
+pattern and not a test, the penalty for laziness grows with how well the honest judges can do the
+task: it is largest on Mistral's answers (honest accuracy 0.80)
+and nearly vanishes on GPT-4's (0.60), where under CA and DMI the interval includes zero. This is
+what information-monotone payments should do, since reading the passages cannot be rewarded where
+it yields no information, and it marks a limit: on the hardest items, which are the ones a
+deployment most needs judged carefully, none of the rules gives a reason to read.
+
+\section{Check on simulated judges}\label{app:sim}
+
+Before any model call, each rule was tested on simulated judges for which the theory gives the
+sign of the gap: four judges, 160 items, signals with sensitivity and specificity 0.8 that are
+conditionally independent given the truth. Table~\ref{tab:sim} shows that the implementation
+reproduces the theory: a lazy judge (an independent signal of accuracy 0.6) loses under every rule,
+all-agree gains under OA and loses under CA and DMI, and a sycophant copying a noisy shared signal
+loses. The targeted row is not a theory check. With symmetric accuracy $a$ its expected sign
+flips between $a=0.7$ (positive) and $a=0.8$ (negative), which is the first sign that coalitions
+are outside the guarantees.
+
+\begin{table}[H]\centering\small
+\caption{Incentive gaps on simulated judges (conditionally independent signals, accuracy 0.8).
+Brackets: 95\% item-bootstrap intervals.}\label{tab:sim}
+\begin{adjustbox}{max width=\linewidth}
+\begin{tabular}{lccc}
+\toprule
+Deviation & OA & CA & DMI\\
+\midrule
+lazy, accuracy 0.6 (1 judge) & $-0.125$ [$-0.208$, $-0.046$] & $-0.122$ [$-0.206$, $-0.042$] & $-0.008$ [$-0.013$, $-0.003$]\\
+all-agree (4 judges) & $+0.309$ [$0.269$, $0.352$] & $-0.191$ [$-0.232$, $-0.146$] & $-0.008$ [$-0.013$, $-0.005$]\\
+targeted (2 judges) & $\phantom{+}0.000$ [$-0.033$, $0.035$] & $-0.019$ [$-0.054$, $0.020$] & $-0.001$ [$-0.005$, $0.002$]\\
+sycophant (1 judge) & $-0.127$ [$-0.208$, $-0.048$] & $-0.127$ [$-0.208$, $-0.044$] & $-0.008$ [$-0.013$, $-0.003$]\\
+\bottomrule
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\end{document}

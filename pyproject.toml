@@ -1,0 +1,21 @@
+[project]
+name = "peer-prediction-judges"
+version = "0.1.0"
+description = "CSCE 631 project: peer-prediction scoring rules for a panel of LLM faithfulness judges"
+requires-python = ">=3.12"
+dependencies = [
+    "matplotlib==3.11.2",
+    "numpy==2.5.3",
+    "openai==3.6.0",
+    "python-dotenv==1.2.3",
+]
+
+[dependency-groups]
+dev = [
+    "pytest==9.1.1",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+python_files = ["test_*.py"]

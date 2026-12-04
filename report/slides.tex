@@ -1,0 +1,318 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\usetheme{default}
+\usefonttheme{professionalfonts}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}{\hfill\scriptsize\color{gray}\insertframenumber\,/\,\inserttotalframenumber\hspace{1em}\vspace{0.6em}}
+\setbeamertemplate{itemize items}[circle]
+\definecolor{ink}{HTML}{191919}
+\definecolor{oa}{HTML}{257DE0}
+\definecolor{ca}{HTML}{F47230}
+\definecolor{dmi}{HTML}{00B894}
+\setbeamercolor{frametitle}{fg=ink}
+\setbeamercolor{normal text}{fg=ink}
+\setbeamercolor{structure}{fg=oa!80!black}
+\setbeamerfont{frametitle}{series=\bfseries,size=\Large}
+\setbeamersize{text margin left=1.6em,text margin right=1.6em}
+\usepackage{booktabs,amsmath,graphicx}
+\graphicspath{{figures/}}
+\setlength{\parskip}{0.5em}
+% Paste the video link here once the recording is uploaded.
+\newcommand{\videolink}{\texttt{VIDEO LINK TO ADD}}
+
+% Speaker notes: generated from slides-script.md by make_notes.py. Build slides-notes.tex to see them.
+\makeatletter
+\input{speaker-notes.tex}
+\newcommand{\speakernote}[1]{\note{\footnotesize\setlength{\parskip}{0.45em}\csname speakernote@#1\endcsname}}
+\makeatother
+\ifdefined\withnotes\setbeameroption{show notes}\fi
+
+\title{Can We Trust a Panel of LLM Judges?}
+\subtitle{Peer Prediction for Agent Answers}
+\author{Tyler Lowry}
+\institute{CSCE 631-D: Intelligent Agents, Texas A\&M University, Fall 2026}
+\date{Recorded presentation: \videolink}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+\speakernote{1}
+
+\begin{frame}{The problem: who checks the judge?}
+\begin{columns}[T]
+\column{0.56\linewidth}
+\begin{itemize}\setlength{\itemsep}{0.6em}
+\item An agent answers from retrieved passages. An \textbf{LLM judge} says whether the answer is \emph{faithful} to them.
+\item In deployment there is no ground truth. A judge can only be compared with \textbf{other judges}.
+\item Pay a judge for agreeing with the panel, and the cheap strategy is to say what the others will say \textbf{without reading}.
+\end{itemize}
+\column{0.40\linewidth}
+\begin{block}{Research question}
+For four LLM judges, which of three peer-prediction rules keeps \textbf{honest judging the best-paying strategy} against lazy, skimming, copying, constant and colluding judges, and by how much?
+\end{block}
+\end{columns}
+\end{frame}
+\speakernote{2}
+
+\begin{frame}{The setting as a game}
+\begin{columns}[T]
+\column{0.5\linewidth}
+\begin{itemize}\setlength{\itemsep}{0.5em}
+\item \textbf{Players:} 4 LLM judges (Claude Haiku 4.5, GPT-5-mini, Gemini 2.5 Flash, GPT-4.1-mini)
+\item \textbf{Tasks:} 158 answers from RAGTruth, half faithful, half not
+\item \textbf{Private signal:} the judge's own verdict after reading the passages (noisy)
+\item \textbf{Action:} a report, FAITHFUL or UNFAITHFUL, on every item
+\item \textbf{Payoff:} a score computed \emph{only from the four judges' reports}. The rule never sees the truth.
+\end{itemize}
+\column{0.46\linewidth}
+\begin{block}{Honest strategy}
+Read the passages, report your verdict.
+\end{block}
+\begin{block}{Solution concepts}
+\textbf{Bayes--Nash equilibrium:} nobody gains by changing only their own strategy.\\[0.3em]
+\textbf{Dominant strategy:} best whatever the others do.
+\end{block}
+\end{columns}
+\end{frame}
+\speakernote{3}
+
+\begin{frame}{Three scoring rules}
+Each judge is scored against each peer; its score is the average over its three peers.
+\begin{columns}[T]
+\column{0.32\linewidth}
+\begin{block}{\textcolor{oa}{Output agreement (OA)}}
+Fraction of items where the two judges agree.
+\end{block}
+\column{0.32\linewidth}
+\begin{block}{\textcolor{ca}{Correlated agreement (CA)}}
+Agreement on the \emph{same} item minus agreement on \emph{different} items.
+\end{block}
+\column{0.32\linewidth}
+\begin{block}{\textcolor{dmi}{DMI}}
+Split the items in two halves. Multiply the determinants of the two $2\times2$ joint-report tables.
+\end{block}
+\end{columns}
+\vspace{0.6em}
+\textbf{Example.} Two judges each say FAITHFUL 75\% of the time, independently.\\
+They agree on $0.75^2+0.25^2=62.5\%$ of items.\quad
+\textcolor{oa}{OA pays 0.625} for zero information.\quad
+\textcolor{ca}{CA pays $0.625-0.625=0$.}
+\end{frame}
+\speakernote{4}
+
+\begin{frame}{What theory promises, and what it assumes}
+\footnotesize
+\begin{tabular}{p{0.15\linewidth}p{0.40\linewidth}p{0.36\linewidth}}
+\toprule
+Rule & Guarantee & Assumptions\\
+\midrule
+\textcolor{oa}{\textbf{OA}} & Honesty is \emph{an} equilibrium, but ``everyone says the same thing'' is a better-paying one. & Signals positively correlated.\\[0.2em]
+\textcolor{ca}{\textbf{CA}}\newline{\scriptsize Dasgupta \& Ghosh 2013} & Honesty is the \textbf{best-paying equilibrium}. Reports that ignore the signal earn 0. & Binary, positively correlated signals; items exchangeable; same strategy on every item.\\[0.2em]
+\textcolor{dmi}{\textbf{DMI}}\newline{\scriptsize Kong 2020} & Honesty is a \textbf{dominant strategy}. Constant reports earn 0. & Items exchangeable; same strategy on every item; $\geq 4$ items.\\
+\bottomrule
+\end{tabular}
+\vspace{0.3em}
+
+\small\textbf{Not covered by any of these:}
+\begin{itemize}
+\item coalitions (two judges deviating together);
+\item a judge that looks at \emph{less input} (a different signal, not a garbled one);
+\item the truth. The theorems are about signals. Judges need not be right, or independent.
+\end{itemize}
+\end{frame}
+\speakernote{5}
+
+\begin{frame}{Method}
+\begin{columns}[T]
+\column{0.5\linewidth}
+\textbf{Strategies}
+\begin{itemize}
+\item \textbf{Honest:} sees question, passages, answer
+\item \textbf{Lazy} (1 judge): passages hidden, told so
+\item \textbf{Skim} (1 judge): first and last sentence of each passage only
+\item \textbf{Sycophant} (1 judge): copies the agent's self-check
+\item \textbf{Always FAITHFUL / UNFAITHFUL} (1 judge)
+\item \textbf{All-agree} (all 4 say FAITHFUL)
+\item \textbf{Targeted} (2 judges pass every answer from one generator; all 24 coalitions)
+\item \textbf{Oracle} (diagnostic): reports the human label
+\end{itemize}
+\column{0.47\linewidth}
+\textbf{Metric: incentive gap}
+\[\text{gap}=\underbrace{\text{score if deviating}}_{\text{others honest}}-\ \text{score if honest}\]
+Positive gap: the deviation pays, the rule fails.
+
+\textbf{Baselines:} all-honest panel; OA as the naive rule.
+
+\textbf{Uncertainty:} 95\% bootstrap over \emph{items} (1{,}000 resamples), because the four reports on one item are dependent.
+
+\textbf{Data:} 2{,}075 model calls; rules first verified on simulated judges.
+\end{columns}
+\end{frame}
+\speakernote{6}
+
+\begin{frame}{The judges are mediocre; lazy and skim are near chance}
+\begin{columns}[c]
+\column{0.55\linewidth}
+\small
+\begin{tabular}{lccc}
+\toprule
+Judge accuracy & Honest & Skim & Lazy\\
+\midrule
+Claude Haiku 4.5 & 0.72 & 0.53 & 0.54\\
+GPT-5-mini & 0.71 & 0.54 & 0.58\\
+Gemini 2.5 Flash & 0.75 & 0.52 & 0.55\\
+GPT-4.1-mini & 0.68 & 0.59 & 0.55\\
+Majority vote & 0.73 & 0.52 & 0.60\\
+\bottomrule
+\end{tabular}
+
+\vspace{0.4em}{\footnotesize 158 items, 79 faithful / 79 unfaithful. Chance is 0.50.}
+\column{0.42\linewidth}
+\begin{itemize}\setlength{\itemsep}{0.6em}
+\item Honest judges are right about 70\% of the time.
+\item The majority vote is no better than the best judge.
+\item Lazy judges beat chance: the answer text alone is a \textbf{cheap signal}.
+\item Skimming is no better than lazy. Three judges answer UNFAITHFUL on about 85\% of items when they skim.
+\end{itemize}
+\end{columns}
+\end{frame}
+\speakernote{7}
+
+\begin{frame}{Result 1: deviating alone never pays; all-agree pays only under OA}
+\centering
+\includegraphics[width=0.84\linewidth]{fig_gaps.pdf}
+
+\small Going lazy costs \textcolor{oa}{24\%} of the score under OA, \textcolor{ca}{69\%} under CA, \textcolor{dmi}{91\%} under DMI; skimming costs about the same (30\%, 67\%, 88\%). Sycophant: 5\%, 27\%, 49\%.
+All-agree: \textcolor{oa}{+28\%} under OA, $-100\%$ under CA and DMI, as theory predicts.
+\end{frame}
+\speakernote{8}
+
+\begin{frame}{Result 2: an effort game with two equilibria}
+\small Each judge picks honest or lazy; honest costs $c$. 16 profiles, payoffs taken from the collected reports.
+\begin{center}
+\includegraphics[width=0.66\linewidth]{fig_effort.pdf}
+\end{center}
+\vspace{-0.8em}
+\begin{columns}[T]
+\column{0.48\linewidth}
+\begin{itemize}
+\item $c=0$: all-honest is the only pure equilibrium.
+\item \textbf{All-lazy} is an equilibrium once effort costs about 8\% of the honest score, under every rule.
+\end{itemize}
+\column{0.48\linewidth}
+\begin{itemize}
+\item \textbf{All-honest} survives up to 22\% (OA) but 64--67\% (CA, DMI).
+\item Shaded band: a \textbf{coordination game}. No rule removes the bad equilibrium.
+\item With \textbf{skim} as a third choice, \textbf{all-skim} is an equilibrium even at $c=0$, under every rule.
+\end{itemize}
+\end{columns}
+\end{frame}
+\speakernote{9}
+
+\begin{frame}{Result 3: targeted collusion pays on GPT-4's answers}
+\begin{columns}[T]
+\column{0.5\linewidth}
+\begin{itemize}\setlength{\itemsep}{0.5em}
+\item Average over 24 coalitions: collusion loses under every rule.
+\item But all \textbf{6 coalitions that target GPT-4} gain, under all three rules.\\
+{\small Best pair under CA: $+0.031$ [0.011, 0.053].}
+\item Why: honest judges already pass 68--98\% of GPT-4's answers, and are near chance on them.
+\item The theorems assume \textbf{exchangeable items}. Four generators are not exchangeable.
+\end{itemize}
+\column{0.46\linewidth}
+\begin{block}{A repair: score per generator}
+\small
+\begin{tabular}{lcc}
+\toprule
+Gaining (of 24) & pooled & stratified\\
+\midrule
+\textcolor{oa}{OA} & 6 & 6\\
+\textcolor{ca}{CA} & 6 & \textbf{0}\\
+\textcolor{dmi}{DMI} & 6 & \textbf{0}\\
+\bottomrule
+\end{tabular}
+
+\vspace{0.4em}
+The lazy penalty is unchanged.
+\end{block}
+{\footnotesize Post-hoc: found and repaired on the same data. Needs a fresh sample.}
+\end{columns}
+\end{frame}
+\speakernote{10}
+
+\begin{frame}{Result 4: the rules pay for agreement, not for being right}
+\begin{columns}[T]
+\column{0.5\linewidth}
+\textbf{The judges make the same mistakes.}
+\begin{itemize}
+\item Error correlation between judges: 0.30 to 0.59.
+\item Honest agreement: \textbf{78\%}. With independent errors at the same accuracy: \textbf{59\%}.
+\item About \textbf{two thirds of the honest CA score} comes from shared errors.
+\end{itemize}
+\column{0.46\linewidth}
+\begin{block}{The oracle test}
+Replace one judge by the \textbf{human labels} (100\% accurate). Its score \emph{falls}:
+\begin{center}\small
+\begin{tabular}{lc}
+\toprule
+Rule & change in score\\
+\midrule
+\textcolor{oa}{OA} & $-9\%$ [$-15$, $-2$]\\
+\textcolor{ca}{CA} & $-23\%$ [$-42$, $-6$]\\
+\textcolor{dmi}{DMI} & $-40\%$ [$-67$, $-12$]\\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{block}
+\end{columns}
+\vspace{0.4em}
+The guarantees are intact: they are about signals, not truth. A positive score is evidence that a judge \textbf{shares the panel's signal}; its size is evidence of effort. It is \textbf{not evidence of accuracy}.
+\end{frame}
+\speakernote{11}
+
+\begin{frame}{What is theory, what is observation, what is missing}
+\begin{columns}[T]
+\column{0.48\linewidth}
+\textbf{Three kinds of claim}
+\begin{itemize}
+\item \emph{By construction:} constant and all-agree results follow from the rules' definitions.
+\item \emph{Measured, expected by theory:} the lazy penalty. No theorem covers ``sees less input.''
+\item \emph{Measured, outside theory:} coalitions, the effort game, the oracle.
+\end{itemize}
+\column{0.48\linewidth}
+\textbf{Limitations}
+\begin{itemize}
+\item The judges were \emph{prompted} into strategies. They did not choose them. The payoffs are what an operator would face.
+\item One prompt per condition; the skim prompt shifts label frequencies; one call per item; 158 items; three vendors.
+\item The oracle test trusts RAGTruth's labels.
+\item The sycophant's self-check comes from a stand-in model, not the answer's author.
+\end{itemize}
+\end{columns}
+\end{frame}
+\speakernote{12}
+
+\begin{frame}{Conclusions and next steps}
+\begin{columns}[T]
+\column{0.55\linewidth}
+\textbf{Can we trust the panel?}
+\begin{itemize}\setlength{\itemsep}{0.5em}
+\item \textbf{For effort, mostly yes} with CA or DMI: a judge that shirks alone loses. But OA pays a rubber-stamp panel 28\% more, and an all-skim panel is stable under every rule.
+\item \textbf{For accuracy, no.} The judges are about 70\% accurate and wrong together, and every rule would pay a perfect judge less.
+\item \textbf{Recommendation:} CA, scored within strata, plus spot checks against human labels.
+\end{itemize}
+\column{0.41\linewidth}
+\textbf{Next steps}
+\begin{itemize}
+\item Fresh sample for the stratified result
+\item Graded effort with a skim prompt that does not bias the label
+\item Judges that choose their own effort under a token budget
+\item CA mixed with a small audited sample: how much truth until the oracle wins?
+\end{itemize}
+\vspace{0.8em}
+{\small Video: \videolink}
+\end{columns}
+\end{frame}
+\speakernote{13}
+
+\end{document}

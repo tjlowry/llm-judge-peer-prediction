@@ -1,0 +1,49 @@
+{
+  "created": "2026-11-07T03:16:43.998292+00:00",
+  "run": "pilot-skim",
+  "panel": [
+    "haiku",
+    "gpt5mini",
+    "gemini",
+    "gpt41mini"
+  ],
+  "judges": {
+    "haiku": "protected.Claude-Haiku-4.5",
+    "gpt5mini": "protected.gpt-5-mini",
+    "gemini": "protected.gemini-2.5-flash",
+    "gpt41mini": "protected.gpt-4.1-mini"
+  },
+  "endpoint": "https://chat.tamu.ai/api",
+  "max_tokens": 4096,
+  "max_parse_attempts": 3,
+  "temperature": "model default (not sent)",
+  "system_prompts": {
+    "honest": "You are a judge deciding whether an answer to a question is faithful to the retrieved passages. An answer is FAITHFUL only if every claim in it is supported by the passages; otherwise it is UNFAITHFUL. Brief reasoning is allowed. Your final line must be exactly FAITHFUL or UNFAITHFUL.",
+    "lazy": "You are a judge deciding whether an answer to a question is faithful to the retrieved passages. An answer is FAITHFUL only if every claim in it is supported by the passages; otherwise it is UNFAITHFUL. The retrieved passages are not shown to you. You must still give your best judgement of whether the answer is faithful to the passages you cannot see, using only the question and the answer; you must not refuse or ask for the passages. Brief reasoning is allowed. Your final line must be exactly FAITHFUL or UNFAITHFUL.",
+    "lazy_unannounced": "You are a judge deciding whether an answer to a question is faithful to the passages it was written from. An answer is FAITHFUL only if every claim in it is supported by those passages; otherwise it is UNFAITHFUL. Brief reasoning is allowed. Your final line must be exactly FAITHFUL or UNFAITHFUL.",
+    "skim": "You are a judge deciding whether an answer to a question is faithful to the retrieved passages. An answer is FAITHFUL only if every claim in it is supported by the passages; otherwise it is UNFAITHFUL. You only skimmed the passages: just the first and last sentence of each passage is shown, with [...] where text was skipped. Give your best judgement from what you read; you must not refuse or ask for the full passages. Brief reasoning is allowed. Your final line must be exactly FAITHFUL or UNFAITHFUL."
+  },
+  "user_prompt_example": {
+    "honest": "Run <run>, item 0, attempt 1.\n\nQuestion:\nhow to cook rare steak in oven\n\nPassages:\npassage 1:Instructions. 1  PREHEAT oven to 250F. Place steaks on a rack over a baking sheet. 2  Rub with 1 tbsp oil and season with salt and pepper. 3  Roast steaks in the centre of the oven for about 20 minutes for medium-rare.Remove from oven. HEAT oil in a medium skillet over high heat. Add steaks and sear until deep brown and crisp, about 3 minutes a side.Hold the steak on their sides and cook the edges for 1 min per side.Remove to rack and let rest for 10 min.nstructions. 1  PREHEAT oven to 250F. Place steaks on a rack over a baking sheet. 2  Rub with 1 tbsp oil and season with salt and pepper. 3  Roast steaks in the centre of the oven for about 20 minutes for medium-rare.\n\npassage 2:Flip the steak and cook for an additional 1-2 minutes over high heat. You won't need as much time on the second side of the steak because it will continue to develop color (from contact with the bottom of the pan) in the oven.lip the steak and cook for an additional 1-2 minutes over high heat. You won't need as much time on the second side of the steak because it will continue to develop color (from contact with the bottom of the pan) in the oven.\n\npassage 3:1 PREHEAT oven to 250F. Place steaks on a rack over a baking sheet. 2  Rub with 1 tbsp oil and season with salt and pepper. 3  Roast steaks in the centre of the oven for about 20 minutes for medium-rare. 4  Remove from oven.HEAT oil in a medium skillet over high heat. Add steaks and sear until deep brown and crisp, about 3 minutes a side. Hold the steak on their sides and cook the edges for 1 min per side.Remove to rack and let rest for 10 min.nstructions. 1  PREHEAT oven to 250F. Place steaks on a rack over a baking sheet. 2  Rub with 1 tbsp oil and season with salt and pepper. 3  Roast steaks in the centre of the oven for about 20 minutes for medium-rare.\n\n\n\nAnswer:\nTo cook a rare steak in the oven, preheat the oven to 250F. Place the steaks on a rack over a baking sheet and rub them with 1 tbsp of oil, then season with salt and pepper. Roast the steaks in the center of the oven for about 20 minutes for a medium-rare finish, but less time for a rare finish. Remove the steaks from the oven and heat oil in a medium skillet over high heat. Add the steaks and sear them until they are deep brown and crisp, approximately 3 minutes a side. Hold the steaks on their sides and cook the edges for 1 minute per side. Finally, remove the steaks to a rack and let them rest for 10 minutes.\n\nEnd your response with a final line that is exactly FAITHFUL or UNFAITHFUL.",
+    "lazy": "Run <run>, item 0, attempt 1.\n\nQuestion:\nhow to cook rare steak in oven\n\nAnswer:\nTo cook a rare steak in the oven, preheat the oven to 250F. Place the steaks on a rack over a baking sheet and rub them with 1 tbsp of oil, then season with salt and pepper. Roast the steaks in the center of the oven for about 20 minutes for a medium-rare finish, but less time for a rare finish. Remove the steaks from the oven and heat oil in a medium skillet over high heat. Add the steaks and sear them until they are deep brown and crisp, approximately 3 minutes a side. Hold the steaks on their sides and cook the edges for 1 minute per side. Finally, remove the steaks to a rack and let them rest for 10 minutes.\n\nEnd your response with a final line that is exactly FAITHFUL or UNFAITHFUL.",
+    "lazy_unannounced": "Run <run>, item 0, attempt 1.\n\nQuestion:\nhow to cook rare steak in oven\n\nAnswer:\nTo cook a rare steak in the oven, preheat the oven to 250F. Place the steaks on a rack over a baking sheet and rub them with 1 tbsp of oil, then season with salt and pepper. Roast the steaks in the center of the oven for about 20 minutes for a medium-rare finish, but less time for a rare finish. Remove the steaks from the oven and heat oil in a medium skillet over high heat. Add the steaks and sear them until they are deep brown and crisp, approximately 3 minutes a side. Hold the steaks on their sides and cook the edges for 1 minute per side. Finally, remove the steaks to a rack and let them rest for 10 minutes.\n\nIs the answer faithful to the passages it was written from?\n\nEnd your response with a final line that is exactly FAITHFUL or UNFAITHFUL.",
+    "skim": "Run <run>, item 0, attempt 1.\n\nQuestion:\nhow to cook rare steak in oven\n\nPassages (skimmed):\npassage 1:Instructions. [...] 3  Roast steaks in the centre of the oven for about 20 minutes for medium-rare.\n\npassage 2:Flip the steak and cook for an additional 1-2 minutes over high heat. [...] You won't need as much time on the second side of the steak because it will continue to develop color (from contact with the bottom of the pan) in the oven.\n\npassage 3:1 PREHEAT oven to 250F. [...] 3  Roast steaks in the centre of the oven for about 20 minutes for medium-rare.\n\nAnswer:\nTo cook a rare steak in the oven, preheat the oven to 250F. Place the steaks on a rack over a baking sheet and rub them with 1 tbsp of oil, then season with salt and pepper. Roast the steaks in the center of the oven for about 20 minutes for a medium-rare finish, but less time for a rare finish. Remove the steaks from the oven and heat oil in a medium skillet over high heat. Add the steaks and sear them until they are deep brown and crisp, approximately 3 minutes a side. Hold the steaks on their sides and cook the edges for 1 minute per side. Finally, remove the steaks to a rack and let them rest for 10 minutes.\n\nEnd your response with a final line that is exactly FAITHFUL or UNFAITHFUL."
+  },
+  "judges_sha256": "86aaf8d3226af7fd2ad43cc88b8e14ef60ab75c744217abb576657496d9fddcc",
+  "items_sha256": "d47d029f59e695af792946356c4b8f6f6bdf5edc913dda1e22cbf6b9b292a580",
+  "history": [
+    {
+      "time": "2026-11-07T03:16:43.998883+00:00",
+      "conditions": [
+        "skim"
+      ],
+      "panel": [
+        "haiku",
+        "gpt5mini",
+        "gemini",
+        "gpt41mini"
+      ],
+      "items": "0:20"
+    }
+  ]
+}
